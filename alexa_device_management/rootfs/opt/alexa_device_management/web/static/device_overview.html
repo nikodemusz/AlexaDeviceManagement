@@ -47,8 +47,11 @@
     <div id="sync-edit-status" class="message warn hidden" role="status" aria-live="polite"></div>
     <div id="v5-disabled" class="message warn hidden">v6 ist global deaktiviert. In den Einstellungen aktivieren, um ausgewählte Geräte für Alexa freizugeben.</div>
 
+    <div id="search-anchor" aria-hidden="true"></div>
+    <div id="search-bar" class="search-bar">
+      <input id="search" type="search" aria-label="Geräte suchen" placeholder="Gerät, Entität, Alexa-Name oder Raum suchen">
+    </div>
     <section class="filters">
-      <input id="search" placeholder="Gerät, Entität, Alexa-Name oder Raum suchen">
       <select id="status-filter">
         <option value="all">Alle sichtbaren</option>
         <option value="ha_devices">Home-Assistant-Geräte</option>
@@ -80,10 +83,13 @@
 
     <section id="summary" class="summary"></section>
     <p class="muted">Standard: Ein Home-Assistant-Gerät wird als ein Alexa-Gerät mit allen unterstützten Funktionen exportiert. Mehrfachausgänge lassen sich bei Bedarf auf einzelne Alexa-Geräte aufteilen. Die Vorschau zeigt Name, Gerätezahl und Funktionen vor dem Speichern.</p>
-    <div id="message" class="message hidden"></div>
     <section id="content" class="content"><div class="loading">Geräte werden geladen…</div></section>
   </main>
 
+  <div id="notice" class="notice hidden">
+    <div id="message" class="message" role="status" aria-live="polite"></div>
+    <button id="dismiss-notice" class="button secondary small" type="button" aria-label="Meldung schließen">×</button>
+  </div>
   <div id="button-tooltip" class="button-tooltip" role="tooltip" aria-hidden="true"></div>
 
   <datalist id="group-list"></datalist>

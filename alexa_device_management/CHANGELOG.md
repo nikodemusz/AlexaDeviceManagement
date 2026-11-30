@@ -4,6 +4,14 @@
 
 - Lüfter und Dunstabzüge können als „Lüfter“ mit Ein/Aus und den von Home Assistant gemeldeten Geschwindigkeitsstufen an Alexa exportiert werden.
 
+## 3.15.0
+
+- Die Geräteübersicht lädt zunächst nur einen kompakten Suchindex. Vollständige Geräte- und Entitätsdaten werden beim Öffnen eines Bereichs in Paketen zu höchstens 25 Geräten nachgeladen.
+- Der zentrale Bearbeitungsmodus öffnet nur bereits aufgeklappte Bereiche. Große Entitätslisten einzelner Geräte, Alexa-Geräte ohne Zuordnung und die Entity-Auswahl für virtuelle Gruppen werden schrittweise angezeigt, damit große Bestände den Browser nicht blockieren.
+- Suchfilter und Entwürfe bleiben bereichsübergreifend nutzbar; beim Nachladen wird nur der betroffene Bereich aktualisiert.
+- Hintergrundabrufe zeigen bei geladenen Geräten keine laufenden Statusmeldungen mehr. Meldungen zu manuellen Aktionen und Fehlern überlagern die Seite und verschieben die Geräteliste nicht.
+- Beim Hochscrollen erscheint die Suche direkt unter dem Kopf. Beim Herunterscrollen gibt sie den Platz wieder frei.
+
 ## 3.14.0
 
 - Der Alexa-Geräteabgleich startet nur noch manuell. Gespeicherte Änderungen werden beim zentralen Abgleich gezielt gesendet; einzelne aktive Geräte können separat aktualisiert werden. Der Bestandsabruf bleibt asynchron.
