@@ -126,6 +126,10 @@ def capability_config(binding):
         capability["capabilityResources"] = {"friendlyNames": [
             {"@type": "text", "value": {"text": text, "locale": "de-DE"}} for text in label]}
     if name == "Alexa.RangeController":
+        if binding.get("instance") == "fan.speed":
+            capability["capabilityResources"]["friendlyNames"].append(
+                {"@type": "asset", "value": {"assetId": "Alexa.Setting.FanSpeed"}}
+            )
         capability["configuration"] = {"supportedRange": {"minimumValue": binding.get("minimum", 0),
                                                            "maximumValue": binding.get("maximum", 10000),
                                                            "precision": binding.get("precision", 1)},
@@ -224,6 +228,8 @@ def state_for(binding, states):
             value = state.get("attributes", {}).get("current_position")
             if value is None:
                 raise EndpointUnavailable("Cover position unavailable")
+        elif binding.get("instance") == "fan.speed" and binding["entity_id"].startswith("fan."):
+            value = 0 if state["state"] == "off" else state.get("attributes", {}).get("percentage")
         prop, mapped = "rangeValue", numeric_state(value)
     else:
         raise ValueError("Unsupported controller")

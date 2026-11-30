@@ -64,7 +64,7 @@ member types independently within a combined endpoint. The endpoint category
 is shared when all members have the same type; mixed types use OTHER when
 edited. Capability `read_only` applies to every function of the edited entity;
 controllers can be switched between read-only and writable access. Sensors and
-non-cover numeric ranges remain read-only, and playback Stop requires write
+numeric sensor ranges remain read-only, and playback Stop requires write
 access. Read-only controls reject directives in both Lambda and the gateway.
 
 The global editor actions stay in the sticky page header. Selecting entities

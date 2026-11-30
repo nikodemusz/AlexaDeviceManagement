@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.16.0
+
+- Lüfter und Dunstabzüge können als „Lüfter“ mit Ein/Aus und den von Home Assistant gemeldeten Geschwindigkeitsstufen an Alexa exportiert werden.
+
 ## 3.15.0
 
 - Die Geräteübersicht lädt zunächst nur einen kompakten Suchindex. Vollständige Geräte- und Entitätsdaten werden beim Öffnen eines Bereichs in Paketen zu höchstens 25 Geräten nachgeladen.

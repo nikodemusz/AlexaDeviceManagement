@@ -279,14 +279,20 @@
             ]
           },
           "then": {
-            "properties": {
-              "entity_id": {
-                "pattern": "^cover\\."
+            "oneOf": [
+              {
+                "properties": {
+                  "entity_id": {"pattern": "^cover\\."},
+                  "instance": {"const": "cover.position"}
+                }
               },
-              "instance": {
-                "const": "cover.position"
+              {
+                "properties": {
+                  "entity_id": {"pattern": "^fan\\."},
+                  "instance": {"const": "fan.speed"}
+                }
               }
-            }
+            ]
           }
         },
         {
