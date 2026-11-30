@@ -145,6 +145,9 @@ class NativeDeviceContractTests(unittest.TestCase):
             state["state"] = "off"
             if entity.startswith("light."):
                 state["attributes"]["brightness"] = 0
+        elif endpoint == "/services/fan/set_percentage":
+            state["attributes"]["percentage"] = payload["percentage"]
+            state["state"] = "on" if payload["percentage"] else "off"
         elif endpoint == "/services/cover/set_cover_position":
             state["attributes"]["current_position"] = payload["position"]
         elif endpoint == "/services/cover/stop_cover":
@@ -315,6 +318,43 @@ class NativeDeviceContractTests(unittest.TestCase):
         self.control("native:toggle", "Alexa.ToggleController", "TurnOn", {}, "/services/input_boolean/turn_on",
                      {"entity_id": "input_boolean.test_toggle"}, ("Alexa.ToggleController", "toggleState", "permission"),
                      "ON", "permission")
+
+    def test_fan_speed_discovery_control_and_status(self):
+        import native_export
+
+        entity_id = "fan.test_hood"
+        self.config["devices"]["hood"] = {
+            "name": "Dunstabzug", "display_category": "OTHER",
+            "capabilities": [{"interface": "Alexa.PowerController", "entity_id": entity_id}],
+        }
+        self.states[entity_id] = {"state": "off", "attributes": {"percentage": 25}, "last_updated": STAMP}
+        requested = native_export.entity_settings(self.config)
+        requested[entity_id].update(display_category="FAN", display_category_mode="custom")
+        inventory = {"devices": [{"entities": [{
+            "entity_id": entity_id, "supported_features": 49, "percentage_step": 25.0,
+        }]}]}
+        self.config = native_export.apply_entities(self.config, requested, inventory)
+        for schema in ("native-skill", "device-config"):
+            validate(self.config, json.loads((ROOT / f"schemas/{schema}.schema.json").read_text()))
+        endpoint = next(item for item in self.discover() if item["endpointId"] == "native:hood")
+        self.assertEqual(endpoint["displayCategories"], ["FAN"])
+        speed = next(cap for cap in endpoint["capabilities"] if cap.get("instance") == "fan.speed")
+        self.assertEqual(speed["configuration"]["supportedRange"],
+                         {"minimumValue": 0, "maximumValue": 100, "precision": 25})
+        self.assertIn({"@type": "asset", "value": {"assetId": "Alexa.Setting.FanSpeed"}},
+                      speed["capabilityResources"]["friendlyNames"])
+        prop = ("Alexa.RangeController", "rangeValue", "fan.speed")
+        status = self.invoke(directive("Alexa", "ReportState", "native:hood"))
+        self.assertEqual(self.properties(status)[prop], 0)
+        self.requests.clear()
+        self.control("native:hood", "Alexa.RangeController", "SetRangeValue", {"rangeValue": 50},
+                     "/services/fan/set_percentage", {"entity_id": entity_id, "percentage": 50},
+                     prop, 50, "fan.speed")
+        self.services.clear()
+        self.requests.clear()
+        self.control("native:hood", "Alexa.RangeController", "AdjustRangeValue", {"rangeValueDelta": 25},
+                     "/services/fan/set_percentage", {"entity_id": entity_id, "percentage": 75},
+                     prop, 75, "fan.speed")
 
     def test_cover_absolute_position_and_status(self):
         self.control("native:blind", "Alexa.RangeController", "SetRangeValue", {"rangeValue": 64},

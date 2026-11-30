@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.16.0
+
+- Lüfter und Dunstabzüge können als „Lüfter“ mit Ein/Aus und den von Home Assistant gemeldeten Geschwindigkeitsstufen an Alexa exportiert werden.
+
 ## 3.14.0
 
 - Der Alexa-Geräteabgleich startet nur noch manuell. Gespeicherte Änderungen werden beim zentralen Abgleich gezielt gesendet; einzelne aktive Geräte können separat aktualisiert werden. Der Bestandsabruf bleibt asynchron.

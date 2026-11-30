@@ -251,6 +251,20 @@ async def control_route(request: web.Request) -> web.Response:
         if not 0 <= value <= 100:
             raise web.HTTPBadRequest(text="Cover position outside 0..100")
         service = "set_cover_position"
+    elif (domain == "fan" and instance == "fan.speed" and interface == "Alexa.RangeController"
+          and action in ("SetRangeValue", "AdjustRangeValue")):
+        value = data.get("value")
+        if type(value) not in (int, float) or not -100 <= value <= 100:
+            raise web.HTTPBadRequest(text="Invalid fan speed")
+        if action == "AdjustRangeValue":
+            state = await ha_request("GET", "/states/" + entity, token=data.get("token"))
+            percentage = 0 if state.get("state") == "off" else state.get("attributes", {}).get("percentage")
+            if type(percentage) not in (int, float) or not 0 <= percentage <= 100:
+                raise web.HTTPBadRequest(text="Fan speed unavailable")
+            value = max(0, min(100, percentage + value))
+        elif value < 0:
+            raise web.HTTPBadRequest(text="Fan speed outside 0..100")
+        service = "set_percentage"
     elif domain == "climate" and interface == "Alexa.ThermostatController":
         value = data.get("value")
         if action in ("SetTargetTemperature", "AdjustTargetTemperature"):
@@ -282,6 +296,8 @@ async def control_route(request: web.Request) -> web.Response:
             payload.update(value)
         elif domain == "cover":
             payload["position"] = round(value)
+        elif domain == "fan":
+            payload["percentage"] = round(value)
         else:
             payload["brightness_pct"] = value
     await ha_request("POST", f"/services/{domain}/{service}", payload, token=data.get("token"))

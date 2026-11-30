@@ -187,7 +187,7 @@
     }
   }
   function categoryLabel(category) {
-    return ({LIGHT: "Licht", SWITCH: "Schalter", SMARTPLUG: "Steckdose", OTHER: "Sonstiges",
+    return ({LIGHT: "Licht", SWITCH: "Schalter", SMARTPLUG: "Steckdose", FAN: "Lüfter", OTHER: "Sonstiges",
       THERMOSTAT: "Thermostat", INTERIOR_BLIND: "Rollladen / Jalousie", GARAGE_DOOR: "Garagentor",
       CONTACT_SENSOR: "Kontaktsensor", MOTION_SENSOR: "Bewegungssensor", TEMPERATURE_SENSOR: "Temperatursensor"})[category] || category;
   }
@@ -255,6 +255,7 @@
     return !isTechnical(entity) && ["light", "switch", "cover", "climate", "fan"].includes(entity.domain);
   }
   function suggestedCategory(entity, device = null) {
+    if (entity.domain === "fan") return "FAN";
     if (entity.domain === "light") return "LIGHT";
     if (entity.domain === "cover") return entity.device_class === "garage" ? "GARAGE_DOOR" : "INTERIOR_BLIND";
     if (entity.domain === "climate") return "THERMOSTAT";
@@ -281,7 +282,11 @@
       }
       return options;
     }
-    if (["switch", "fan"].includes(entity.domain)) return [power];
+    if (entity.domain === "switch") return [power];
+    if (entity.domain === "fan") {
+      const speed = {id: "Alexa.RangeController", label: "Lüfterstufe / Geschwindigkeit"};
+      return (Number(entity.supported_features || 0) & 1) ? [power, speed] : [power];
+    }
     if (entity.domain === "cover") {
       const options = [];
       if ((Number(entity.supported_features || 0) & 4) === 4) {
@@ -904,7 +909,7 @@
       const fields = document.createElement("div");
       fields.className = "simple-entity-settings";
       const categories = [...new Set([...(model.display_categories || []), "LIGHT", "SWITCH", "SMARTPLUG",
-        "THERMOSTAT", "INTERIOR_BLIND", "CONTACT_SENSOR", "MOTION_SENSOR", "TEMPERATURE_SENSOR", "OTHER",
+        "FAN", "THERMOSTAT", "INTERIOR_BLIND", "CONTACT_SENSOR", "MOTION_SENSOR", "TEMPERATURE_SENSOR", "OTHER",
         settings.display_category].filter(Boolean))];
       const writable = capabilityOptions(entity).some(option => ![
         "Alexa.ContactSensor", "Alexa.MotionSensor", "Alexa.TemperatureSensor"

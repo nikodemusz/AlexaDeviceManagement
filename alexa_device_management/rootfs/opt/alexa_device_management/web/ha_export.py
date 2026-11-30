@@ -28,14 +28,14 @@ CONFIG_STORE = ConfigStore(CONFIG_PATH, EXPORT_STATE_PATH, ALEXA_YAML_PATH)
 YAML_GENERATOR = AlexaYamlGenerator(ALEXA_YAML_PATH)
 
 DISPLAY_CATEGORIES = [
-    "LIGHT", "SWITCH", "SMARTPLUG", "THERMOSTAT", "TEMPERATURE_SENSOR",
+    "LIGHT", "SWITCH", "SMARTPLUG", "FAN", "THERMOSTAT", "TEMPERATURE_SENSOR",
     "CONTACT_SENSOR", "MOTION_SENSOR", "DOOR", "WINDOW", "GARAGE_DOOR",
     "INTERIOR_BLIND", "EXTERIOR_BLIND", "CAMERA", "LOCK", "SCENE_TRIGGER",
     "OTHER",
 ]
 
 CATEGORY_BY_DOMAIN = {
-    "light": "LIGHT", "switch": "SWITCH", "climate": "THERMOSTAT",
+    "light": "LIGHT", "switch": "SWITCH", "fan": "FAN", "climate": "THERMOSTAT",
     "cover": "INTERIOR_BLIND", "lock": "LOCK", "camera": "CAMERA",
     "scene": "SCENE_TRIGGER", "script": "SCENE_TRIGGER",
 }
@@ -131,6 +131,7 @@ async def _inventory() -> dict[str, Any]:
             "state": state.get("state"),
             "category_suggestion": CATEGORY_BY_DOMAIN.get(domain, "OTHER"),
             "supported_features": attributes.get("supported_features", 0),
+            "percentage_step": attributes.get("percentage_step"),
             "supported_color_modes": attributes.get("supported_color_modes", []),
             "hvac_modes": attributes.get("hvac_modes", []),
             "current_temperature": attributes.get("current_temperature"),

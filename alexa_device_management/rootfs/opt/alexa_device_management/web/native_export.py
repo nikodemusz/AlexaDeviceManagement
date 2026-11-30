@@ -133,6 +133,8 @@ def _display_category(entity_id, entity, requested, mode="standard"):
         return "GARAGE_DOOR" if entity.get("device_class") == "garage" else "INTERIOR_BLIND"
     if domain == "climate":
         return "THERMOSTAT"
+    if domain == "fan":
+        return "FAN"
     if domain == "light":
         return "LIGHT"
     if domain == "binary_sensor":
@@ -160,6 +162,18 @@ def _entity_capabilities(entity_id, settings, entity, *, mode="standard", select
     catalog_device = {"capabilities": copy.deepcopy(draft["capabilities"])}
     _ensure_brightness_capability(catalog_device, entity_id, entity)
     defaults = catalog_device["capabilities"]
+    if entity_id.startswith("fan.") and int(entity.get("supported_features") or 0) & 1:
+        step = entity.get("percentage_step")
+        # Prefer the actual device increments when they divide the range evenly.
+        precision = 1
+        if type(step) in (float, int) and 1 <= step <= 100 and step % 1 == 0 and 100 % step == 0:
+            precision = int(step)
+        defaults.append({
+            "interface": "Alexa.RangeController", "instance": "fan.speed",
+            "entity_id": entity_id, "unit": "Alexa.Unit.Percent",
+            "minimum": 0, "maximum": 100, "precision": precision,
+            "read_only": False, "capability_names": ["Geschwindigkeit", "Lüfterstufe", "Stufe"],
+        })
     if entity_id.startswith("climate."):
         modes = {"heat": "HEAT", "cool": "COOL", "auto": "AUTO",
                  "heat_cool": "AUTO", "off": "OFF", "eco": "ECO"}
@@ -358,6 +372,8 @@ def apply_entities(native, requested, inventory):
             settings.get("apply_capability_profile") is True
             or requested_profile != old.get("capability_mode", "standard")
             or requested_capabilities != old.get("capabilities", [])
+            or (entity_id.startswith("fan.") and requested_profile == "standard"
+                and changes.get("display_category") == "FAN")
         )
         if not changes and not brightness_added and not apply_profile:
             continue
@@ -467,7 +483,7 @@ def apply_entities(native, requested, inventory):
 def _set_access(capability, read_only):
     interface = capability["interface"]
     if not read_only and (interface in {"Alexa.ContactSensor", "Alexa.MotionSensor", "Alexa.TemperatureSensor"}
-                          or interface == "Alexa.RangeController" and not capability["entity_id"].startswith("cover.")):
+                          or interface == "Alexa.RangeController" and not capability["entity_id"].startswith(("cover.", "fan."))):
         raise ValueError(f"{capability['entity_id']}: Diese HA-Funktion unterstützt nur lesenden Zugriff.")
     if read_only and interface == "Alexa.PlaybackController":
         raise ValueError("Die Stop-Funktion kann nicht nur lesend exportiert werden.")
