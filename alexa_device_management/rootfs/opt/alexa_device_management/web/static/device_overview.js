@@ -7,6 +7,9 @@
   let yamlRevision = null;
   let overviewPollTimer = null;
   let overviewPollCount = 0;
+  let overviewLoad = 0;
+  let lastOverviewWarning = "";
+  let noticeTimer;
   const expandedAreas = new Set();
   const expandedDevices = new Set();
   const expandedSimpleDevices = new Set();
@@ -126,7 +129,15 @@
     const element = document.getElementById("message");
     element.textContent = text;
     element.className = `message ${type}`;
+    document.getElementById("notice").classList.remove("hidden");
+    clearTimeout(noticeTimer);
+    if (type === "ok") noticeTimer = setTimeout(dismissNotice, 6000);
   }
+  function dismissNotice() {
+    clearTimeout(noticeTimer);
+    document.getElementById("notice").classList.add("hidden");
+  }
+  document.getElementById("dismiss-notice").addEventListener("click", dismissNotice);
   function hasEditorSession() {
     return globalEditMode || pendingGlobalEdit;
   }
@@ -200,7 +211,6 @@
       THERMOSTAT: "Thermostat", INTERIOR_BLIND: "Rollladen / Jalousie", GARAGE_DOOR: "Garagentor",
       CONTACT_SENSOR: "Kontaktsensor", MOTION_SENSOR: "Bewegungssensor", TEMPERATURE_SENSOR: "Temperatursensor"})[category] || category;
   }
-  function clearMessage() { document.getElementById("message").className = "message hidden"; }
   function setBusy(button, busy, text) {
     if (!button) return;
     if (busy) {
@@ -646,6 +656,26 @@
     acquireSyncPause().catch(error => message(`Alexa-Abgleich konnte nach dem Zurückkehren nicht erneut pausiert werden: ${error.message}`, "err"));
   });
   window.addEventListener("scroll", scheduleEditDraftPersistence, {passive: true});
+
+  const topbar = document.querySelector(".topbar");
+  const searchAnchor = document.getElementById("search-anchor");
+  const searchBar = document.getElementById("search-bar");
+  let topbarHeight = 0;
+  let lastScrollY = Math.max(0, window.scrollY);
+  const measureTopbar = () => {
+    topbarHeight = topbar.offsetHeight;
+    document.documentElement.style.setProperty("--topbar-height", `${topbarHeight}px`);
+  };
+  measureTopbar();
+  new ResizeObserver(measureTopbar).observe(topbar);
+
+  window.addEventListener("scroll", () => {
+    const scrollY = Math.max(0, window.scrollY);
+    if (scrollY === lastScrollY) return;
+    const docked = searchAnchor.getBoundingClientRect().top <= topbarHeight;
+    searchBar.classList.toggle("scroll-hidden", docked && scrollY > lastScrollY);
+    lastScrollY = scrollY;
+  }, {passive: true});
 
   function renderSummary() {
     const s = model.summary || {};
@@ -1341,7 +1371,10 @@
       html.push(...alexaOnly.slice(0, visibleAlexaCount).map(alexaOnlyHtml)); html.push("</div>");
       if (visibleAlexaCount < alexaOnly.length) html.push(`<button type="button" class="button secondary area-more" data-action="more-alexa">Weitere ${Math.min(ALEXA_PAGE_SIZE, alexaOnly.length - visibleAlexaCount)} Alexa-Geräte anzeigen</button>`);
     }
-    document.getElementById("content").innerHTML = html.length ? html.join("") : '<div class="empty">Keine Geräte entsprechen dem aktuellen Filter.</div>';
+    const content = document.getElementById("content");
+    content.innerHTML = html.length ? html.join("") : model.source_cache_loading && !model.devices?.length
+      ? '<div class="loading">Geräte werden im Hintergrund geladen…</div>'
+      : '<div class="empty">Keine Geräte entsprechen dem aktuellen Filter.</div>';
     for (const areaKey of expandedAreas) {
       const button = document.querySelector(`button[data-action="toggle-area"][data-area="${CSS.escape(areaKey)}"]`);
       if (button) renderArea(button, areaKey);
@@ -1355,71 +1388,79 @@
     if (globalEditMode || pendingGlobalEdit) persistEditDraft();
   }
 
-  async function load(force = false) {
+  async function load(force = false, background = false) {
     if (hasEditorSession()) {
       return;
     }
     const button = document.getElementById("btn-refresh");
+    const loadId = ++overviewLoad;
+    clearTimeout(overviewPollTimer);
     if (force) {
-      clearTimeout(overviewPollTimer);
       overviewPollCount = 0;
       setBusy(button, true, "Lade…");
     }
-    clearMessage();
     try {
-      model = await request(`/api/device-overview?compact=1${force ? "&refresh=1" : ""}`);
-      if (!model || !model.configuration || typeof model.configuration.native_enabled !== "boolean") {
+      const overview = await request(`/api/device-overview?compact=1${force ? "&refresh=1" : ""}`);
+      if (loadId !== overviewLoad || hasEditorSession()) return;
+      if (!overview?.configuration || typeof overview.configuration.native_enabled !== "boolean") {
         throw new Error("Die Geräteübersicht-API liefert keine v6-Konfiguration. Add-on und Oberfläche haben unterschiedliche Versionen; Add-on aktualisieren und Seite neu laden.");
       }
-      config = model.configuration;
-      if (!globalEditMode && !pendingGlobalEdit && restoreEditDraft()) {
-        updateSyncEditStatus();
-        try {
-          await acquireSyncPause();
-          pendingGlobalEdit = false;
-          globalEditMode = true;
-          syncEntityModelFromConfig();
-          message("Offener Entwurf und geöffnete Listen wurden wiederhergestellt. Der Alexa-Abgleich ist pausiert.", "warn");
-        } catch (error) {
-          pendingGlobalEdit = false;
-          globalEditMode = false;
-          message(`Der Entwurf ist erhalten, aber der Alexa-Abgleich konnte nicht pausiert werden. Klicke „Entwurf fortsetzen“ und versuche es erneut: ${error.message}`, "err");
+      const sameSnapshot = overview.overview_snapshot && overview.overview_snapshot === model?.overview_snapshot;
+      const unchanged = background && sameSnapshot && [
+        "configuration", "summary", "areas", "display_categories", "groups",
+        "alexa_only", "alexa_connected", "source_cache_loading"
+      ].every(key => JSON.stringify(overview[key]) === JSON.stringify(model[key]));
+      // Opening an already loaded room again during polling would briefly
+      // replace its rows with a loading indicator and move the list.
+      if (sameSnapshot && (force || background)) overview.devices = model.devices;
+      model = overview;
+      if (!unchanged) {
+        config = model.configuration;
+        if (!globalEditMode && !pendingGlobalEdit && restoreEditDraft()) {
+          updateSyncEditStatus();
+          try {
+            await acquireSyncPause();
+            pendingGlobalEdit = false;
+            globalEditMode = true;
+            syncEntityModelFromConfig();
+            message("Offener Entwurf und geöffnete Listen wurden wiederhergestellt. Der Alexa-Abgleich ist pausiert.", "warn");
+          } catch (error) {
+            pendingGlobalEdit = false;
+            globalEditMode = false;
+            message(`Der Entwurf ist erhalten, aber der Alexa-Abgleich konnte nicht pausiert werden. Klicke „Entwurf fortsetzen“ und versuche es erneut: ${error.message}`, "err");
+          }
         }
-      }
-      const availableAlexaKeys = new Set((model.alexa_only || []).map(item => item.key));
-      for (const key of selectedAlexaKeys) if (!availableAlexaKeys.has(key)) selectedAlexaKeys.delete(key);
-      render();
-      if (draftRestoreScrollY !== null) {
-        const scrollY = draftRestoreScrollY;
-        draftRestoreScrollY = null;
-        requestAnimationFrame(() => window.scrollTo(0, scrollY));
-      }
-      if (globalEditMode && draftRestoreActiveVirtualGroupId) {
-        const groupId = draftRestoreActiveVirtualGroupId;
-        draftRestoreActiveVirtualGroupId = null;
-        requestAnimationFrame(() => openVirtualGroupDialog(groupId));
+        const availableAlexaKeys = new Set((model.alexa_only || []).map(item => item.key));
+        for (const key of selectedAlexaKeys) if (!availableAlexaKeys.has(key)) selectedAlexaKeys.delete(key);
+        render();
+        if (draftRestoreScrollY !== null) {
+          const scrollY = draftRestoreScrollY;
+          draftRestoreScrollY = null;
+          requestAnimationFrame(() => window.scrollTo(0, scrollY));
+        }
+        if (globalEditMode && draftRestoreActiveVirtualGroupId) {
+          const groupId = draftRestoreActiveVirtualGroupId;
+          draftRestoreActiveVirtualGroupId = null;
+          requestAnimationFrame(() => openVirtualGroupDialog(groupId));
+        }
       }
       if (model.source_cache_loading || model.source_cache_refreshing) {
         if (overviewPollCount < 40) {
           overviewPollCount += 1;
-          message(
-            model.source_cache_loading
-              ? "Geräteliste wird im Hintergrund geladen. Diese Ansicht aktualisiert sich automatisch."
-              : "Der Cache wird im Hintergrund aktualisiert. Diese Ansicht übernimmt die neuen Daten automatisch.",
-            "warn"
-          );
-          overviewPollTimer = setTimeout(() => load(false), 2000);
-        } else {
+          overviewPollTimer = setTimeout(() => load(false, true), 2000);
+        } else if (overviewPollCount === 40) {
+          overviewPollCount += 1;
           message("Der Hintergrundabruf dauert ungewöhnlich lange. Prüfe die Alexa-Verbindung oder nutze „Aktualisieren“.", "warn");
         }
       } else {
-        clearTimeout(overviewPollTimer);
         overviewPollCount = 0;
-        if (model.warnings?.length) message(model.warnings.join("\n"), "warn");
+        const warning = (model.warnings || []).join("\n");
+        if (warning && warning !== lastOverviewWarning) message(warning, "warn");
+        lastOverviewWarning = warning;
       }
     } catch (error) {
-      clearTimeout(overviewPollTimer);
-      document.getElementById("content").innerHTML = `<div class="empty">${esc(error.message)}</div>`;
+      if (loadId !== overviewLoad || hasEditorSession()) return;
+      if (!model) document.getElementById("content").innerHTML = `<div class="empty">${esc(error.message)}</div>`;
       message(`Geräteübersicht konnte nicht geladen werden: ${error.message}`, "err");
     } finally {
       if (force) setBusy(button, false);

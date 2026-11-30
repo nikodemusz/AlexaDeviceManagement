@@ -26,6 +26,7 @@ for(let i=0;i<200;i++) devices.push({device_id:`basement${i}`,name:`Keller ${i}`
 const alexaOnly=Array.from({length:125},(_,i)=>({key:`smart_home:other${i}`,serial:`other${i}`,name:`Alexa ${i}`,source:'smart_home',status:'unmatched',groups:[]}));
 function overview(){return {configuration:structuredClone(configuration),alexa_connected:true,display_categories:['SWITCH','LIGHT','SMARTPLUG'],areas:[{area_id:'living',name:'Wohnzimmer'}],groups:[],alexa_only:alexaOnly,summary:{ha_devices:30,ha_entities:31,selected:3},devices:devices.map(d=>({...d,entities:d.entities.map(e=>({...e,status:'synced',export:configuration.entities[e.entity_id]||{enabled:false},native:{enabled:true,endpoint_ids:configuration.entities[e.entity_id]?.native_endpoint_ids||[]}}))}))};}
 const writes=[]; const detailReads=[];
+let overviewStatus = {};
 const server = http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname.startsWith('/api/')) {
@@ -34,7 +35,7 @@ const server = http.createServer(async(req,res)=>{
     if(req.method==='POST')writes.push({path:url.pathname,body});
     let result={};
     if(url.pathname==='/api/device-overview'){
-      result=overview();
+      result={...overview(), ...overviewStatus};
       if(url.searchParams.get('compact')==='1') {
         result.overview_snapshot='test-snapshot';
         result.devices=result.devices.map(d=>({...d,details_loaded:false}));
@@ -115,6 +116,7 @@ const server = http.createServer(async(req,res)=>{
     assert.equal(await page.locator('.export-category[data-entity="switch.relay_a"]').inputValue(),'LIGHT');
     await page.locator('[data-device-row="giant"] button[data-action="more-entities"]').click();
     for (const id of ['switch.relay_a','switch.relay_b'])await page.locator(`[data-combine-entity="${id}"]`).check();
+    await page.evaluate(() => window.scrollTo(0,0));
     await page.locator('#search').fill('Raumsensor');
     assert.match(await page.locator('#entity-selection-count').textContent(),/2 Entities/);
     await page.locator('#search').fill('');
@@ -154,7 +156,51 @@ const server = http.createServer(async(req,res)=>{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
     await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
     const mobileSticky=await page.locator('#btn-finish-edit').boundingBox();assert(mobileSticky.y>=0&&mobileSticky.y<200);
+    const list = await browser.newPage({viewport:{width:1440,height:1000}});
+    await list.goto(`http://127.0.0.1:${server.address().port}`);
+    await list.locator('[data-action="toggle-area"][data-area="living"]').click();
+    await list.locator('[data-device-row="relay"]').waitFor();
+    const search = list.locator('#search');
+    for (const viewport of [{width:1440,height:1000}, {width:390,height:844}]) {
+      await list.setViewportSize(viewport);
+      await list.evaluate(() => window.scrollTo(0,0));
+      await list.evaluate(() => window.scrollTo(0,800));
+      await search.waitFor({state:'hidden'});
+      await list.evaluate(() => window.scrollBy(0,-35));
+      await search.waitFor({state:'visible'});
+      const position = await search.evaluate(input => ({
+        top: input.getBoundingClientRect().top,
+        header: document.querySelector('.topbar').getBoundingClientRect().bottom,
+        scroll: window.scrollY
+      }));
+      assert(position.scroll > 500 && position.top >= position.header && position.top < position.header + 12);
+    }
+    const listPosition = () => list.locator('#content').evaluate(element => element.getBoundingClientRect().top);
+    const topBefore = await listPosition();
+    const detailReadsBefore = detailReads.length;
+    overviewStatus = {source_cache_refreshing:true};
+    const refresh = () => Promise.all([
+      list.waitForResponse(response => new URL(response.url()).searchParams.get('refresh') === '1'),
+      list.locator('#btn-refresh').click()
+    ]);
+    await refresh();
+    await list.waitForFunction(() => !document.getElementById('btn-refresh').disabled);
+    assert.equal(await list.locator('#notice').isVisible(),false);
+    assert.equal(await listPosition(),topBefore);
+    const rowBeforePoll = await list.locator('[data-device-row="relay"]').elementHandle();
+    overviewStatus = {warnings:['Alexa-Bestand derzeit nicht erreichbar.', 'Letzter Bestand bleibt sichtbar.']};
+    await list.locator('#notice').waitFor();
+    assert.match(await list.locator('#message').textContent(),/Letzter Bestand/);
+    assert.equal(await listPosition(),topBefore);
+    assert.equal(await rowBeforePoll.evaluate(element => element.isConnected),true);
+    assert.equal(detailReads.length,detailReadsBefore);
+    await list.locator('#dismiss-notice').click();
+    assert.equal(await listPosition(),topBefore);
+    await refresh();
+    await list.waitForFunction(() => !document.getElementById('btn-refresh').disabled);
+    assert.equal(await list.locator('#notice').isVisible(),false);
+    await list.close();
     assert.deepEqual(errors,[]);
-    console.log('PASS: names, endpoint names, type/access save + reload, sensor guard, selection across filters/reload, contextual grouping, desktop/mobile sticky controls, no horizontal overflow or JS errors.');
+    console.log('PASS: names, endpoint names, type/access save + reload, sensor guard, selection across filters/reload, contextual grouping, desktop/mobile sticky controls and scroll search, stable list during refresh, no horizontal overflow or JS errors.');
   } finally {await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});
