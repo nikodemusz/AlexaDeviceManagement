@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.16.2
+
+- Aktive Gesamtgeräte haben Vorrang. Einzelne Alexa-Endpunkte zeigen nur noch Funktionen außerhalb eines Gesamtgeräts. Explizit hinterlegte Home-Assistant-Aliase zählen zur selben Funktion.
+
 ## 3.16.1
 
 - In der mobilen Hochkantansicht bleiben die Aktionen zum Speichern und Übernehmen am unteren Rand der Gruppierungsdialoge sichtbar. Wischgesten scrollen die Vorschau und die Entitätsliste im Dialog.

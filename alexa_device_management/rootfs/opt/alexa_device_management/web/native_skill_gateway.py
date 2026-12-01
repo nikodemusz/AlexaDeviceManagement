@@ -16,6 +16,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
+from device_model import effective_devices
 from native_skill_config import NativeSkillConfigStore, NativeSkillConfigError
 from device_model import DeviceModelError
 
@@ -113,7 +114,7 @@ async def request_active_config():
     config = await request_config()
     if not config["enabled"]:
         raise web.HTTPServiceUnavailable(text="Native skill is disabled")
-    return config
+    return {**config, "devices": effective_devices(config)}
 
 
 @asynccontextmanager
@@ -147,7 +148,7 @@ def active_config() -> dict:
     config = NativeSkillConfigStore().load()
     if not config["enabled"]:
         raise web.HTTPServiceUnavailable(text="Native skill is disabled")
-    return config
+    return {**config, "devices": effective_devices(config)}
 
 
 async def config_route(request: web.Request) -> web.Response:
@@ -155,7 +156,7 @@ async def config_route(request: web.Request) -> web.Response:
     return web.json_response({"schema_version": config["schema_version"],
                               "export_mode": "native", "runtime_version": "3.1.0",
                               "locale": config["locale"], "enabled": config["enabled"],
-                              "devices": config["devices"] if config["enabled"] else {}})
+                              "devices": effective_devices(config) if config["enabled"] else {}})
 
 
 def lookup_binding(config: dict, endpoint_id: str, interface: str, instance: str | None):

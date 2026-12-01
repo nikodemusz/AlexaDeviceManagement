@@ -48,6 +48,9 @@ def _publication_fingerprint(native, status):
     known = {"native:" + key for key in native["devices"]}
     known |= {value for value in status.get("published_ids", []) if value.startswith("native:")}
     known |= {value for value in status.get("unselected_native_ids", []) if value.startswith("native:")}
+    published_hashes = status.get("published_endpoint_hashes")
+    if isinstance(published_hashes, dict):
+        known |= {value for value in published_hashes if value.startswith("native:")}
     deleted = known - active_ids
     fingerprint = hashlib.sha256(json.dumps(
         {"endpoints": current, "delete_ids": sorted(deleted)}, sort_keys=True

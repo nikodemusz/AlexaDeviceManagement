@@ -358,6 +358,55 @@ class NativeDeviceContractTests(unittest.TestCase):
                      "/services/fan/set_percentage", {"entity_id": entity_id, "percentage": 75},
                      prop, 75, "fan.speed")
 
+    def test_group_replaces_standalone_entity_and_its_template_alias(self):
+        from native_endpoints import endpoints
+        from native_export import entity_settings
+        from native_lifecycle import _publication_fingerprint
+
+        source = "switch.test_socket"
+        alias = "light.test_wrapper"
+        self.config["entity_aliases"] = {alias: source}
+        self.config["devices"]["wrapper"] = {
+            "name": "Wrapper",
+            "capabilities": [{"interface": "Alexa.PowerController", "entity_id": alias}],
+        }
+        self.config["devices"]["mixed"] = {
+            "name": "Mixed",
+            "capabilities": [
+                {"interface": "Alexa.PowerController", "entity_id": alias},
+                {"interface": "Alexa.BrightnessController", "entity_id": "light.test_desk"},
+            ],
+        }
+        self.config["devices"]["group"] = {
+            "name": "Combined", "group_mode": "combined", "ha_device_id": "test", "members": [source],
+            "capabilities": [{"interface": "Alexa.PowerController", "entity_id": source}],
+        }
+        self.config = gateway.NativeSkillConfigStore.validate(self.config)
+        effective = {item["endpointId"]: item for item in self.discover()}
+        self.assertEqual(list(effective.values()), endpoints(self.config))
+        self.assertNotIn("native:socket", effective)
+        self.assertNotIn("native:wrapper", effective)
+        self.assertIn("native:group", effective)
+        self.assertIn("native:mixed", effective)
+        self.assertNotIn("Alexa.PowerController", {
+            item["interface"] for item in effective["native:mixed"]["capabilities"]
+        })
+        settings = entity_settings(self.config)
+        self.assertFalse(settings[alias]["enabled"])
+        self.assertTrue(settings[source]["enabled"])
+        self.assertTrue(self.config["devices"]["wrapper"]["enabled"])
+        report = self.invoke(directive("Alexa", "ReportState", "native:wrapper"))
+        self.assertEqual(report["event"]["header"]["name"], "ErrorResponse")
+
+        _, _, retired, _ = _publication_fingerprint(
+            self.config, {"published_endpoint_hashes": {"native:former": "old"}},
+        )
+        self.assertEqual(retired, {"native:socket", "native:wrapper", "native:disabled", "native:former"})
+        self.config["devices"]["group"]["enabled"] = False
+        restored = {item["endpointId"] for item in self.discover()}
+        self.assertIn("native:wrapper", restored)
+        self.assertIn("native:socket", restored)
+
     def test_hood_discovery_and_controls_for_an_existing_fan_and_light(self):
         from native_export import apply_virtual_device_group
 
