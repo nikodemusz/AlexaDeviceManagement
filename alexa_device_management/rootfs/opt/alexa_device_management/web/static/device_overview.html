@@ -166,55 +166,51 @@
     </div>
   </dialog>
 
-  <dialog id="device-group-dialog">
-    <div class="dialog-shell wide">
-      <header>
-        <h2 id="device-group-title">Alexa-Gerät konfigurieren</h2>
-        <button id="btn-close-device-group" class="button secondary">Schließen</button>
-      </header>
-      <div class="dialog-content">
-        <p class="muted">Standardmäßig werden alle unterstützten Funktionen dieses Home-Assistant-Geräts zusammengefasst. Die einzelnen Entitäten musst du normalerweise nicht auswählen. Bei Mehrfachausgängen kannst du sie hier auf mehrere Alexa-Geräte aufteilen.</p>
-        <p class="muted">Standardprofile: Dimmer erhalten Ein/Aus und Helligkeits-Slider, Rollläden nur den Positions-Slider, Thermostate Modus, Sollwert und Ist-Temperatur. Wenn ein Thermostat diese Werte bereits bereitstellt, werden Temperatur-Sensoren standardmäßig nicht als eigene Alexa-Geräte vorgeschlagen. Unter „Eigene Funktionen“ oder „einzelne Geräte“ kannst du davon abweichen.</p>
-        <fieldset>
-          <legend>Exportform</legend>
-          <label class="check"><input type="radio" name="device-group-mode" value="combined"> Ein Alexa-Gesamtgerät mit den ausgewählten Funktionen</label>
-          <label class="check"><input type="radio" name="device-group-mode" value="separate"> Für jede ausgewählte Entität ein eigenes Alexa-Gerät</label>
-          <label id="device-group-name-field">Name des Alexa-Gesamtgeräts<input id="device-group-name" maxlength="128" autocomplete="off"></label>
-        </fieldset>
-        <section class="group-preview" aria-live="polite">
-          <strong>So erscheint es in Alexa</strong>
-          <div id="device-group-preview" class="muted">Vorschau wird erstellt…</div>
-        </section>
-        <h3>Entitäten und Alexa-Funktionsnamen</h3>
-        <div id="device-group-entities" class="device-group-entities"></div>
-      </div>
-      <footer>
-        <button id="btn-save-device-group" class="button primary">Auswahl speichern</button>
-      </footer>
+  <dialog id="device-group-dialog" class="dialog-shell group-dialog" aria-labelledby="device-group-title">
+    <header>
+      <h2 id="device-group-title">Alexa-Gerät konfigurieren</h2>
+      <button id="btn-close-device-group" class="button secondary">Schließen</button>
+    </header>
+    <div class="dialog-content">
+      <p class="muted">Standardmäßig werden alle unterstützten Funktionen dieses Home-Assistant-Geräts zusammengefasst. Die einzelnen Entitäten musst du normalerweise nicht auswählen. Bei Mehrfachausgängen kannst du sie hier auf mehrere Alexa-Geräte aufteilen.</p>
+      <p class="muted">Standardprofile: Dimmer erhalten Ein/Aus und Helligkeits-Slider, Rollläden nur den Positions-Slider, Thermostate Modus, Sollwert und Ist-Temperatur. Wenn ein Thermostat diese Werte bereits bereitstellt, werden Temperatur-Sensoren standardmäßig nicht als eigene Alexa-Geräte vorgeschlagen. Unter „Eigene Funktionen“ oder „einzelne Geräte“ kannst du davon abweichen.</p>
+      <fieldset>
+        <legend>Exportform</legend>
+        <label class="check"><input type="radio" name="device-group-mode" value="combined"> Ein Alexa-Gesamtgerät mit den ausgewählten Funktionen</label>
+        <label class="check"><input type="radio" name="device-group-mode" value="separate"> Für jede ausgewählte Entität ein eigenes Alexa-Gerät</label>
+        <label id="device-group-name-field">Name des Alexa-Gesamtgeräts<input id="device-group-name" maxlength="128" autocomplete="off"></label>
+      </fieldset>
+      <section class="group-preview" aria-live="polite">
+        <strong>So erscheint es in Alexa</strong>
+        <div id="device-group-preview" class="muted">Vorschau wird erstellt…</div>
+      </section>
+      <h3>Entitäten und Alexa-Funktionsnamen</h3>
+      <div id="device-group-entities" class="device-group-entities"></div>
     </div>
+    <footer>
+      <button id="btn-save-device-group" class="button primary">Auswahl speichern</button>
+    </footer>
   </dialog>
 
-  <dialog id="virtual-group-dialog">
-    <div class="dialog-shell wide">
-      <header>
-        <h2 id="virtual-group-title">Virtuelles Alexa-Gesamtgerät</h2>
-        <button id="btn-close-virtual-group" class="button secondary" type="button">Schließen</button>
-      </header>
-      <div class="dialog-content">
-        <p class="muted">Wähle unterstützte Entities aus beliebigen Home-Assistant-Geräten. Sie erscheinen in Alexa als ein Gerät. Der Entwurf wird lokal gesichert; erst „In Entwurf übernehmen“ plus das zentrale „Fertig“ speichert ihn.</p>
-        <label class="virtual-group-name-field">Name des Alexa-Gesamtgeräts<input id="virtual-group-name" maxlength="128" autocomplete="off" placeholder="z. B. Zisterne"></label>
-        <input id="virtual-group-search" class="virtual-group-search" type="search" placeholder="Entität, Gerät oder Bereich suchen">
-        <label class="check"><input id="virtual-group-show-all" type="checkbox"> Weitere Funktionen hinzufügen</label>
-        <section class="group-preview" aria-live="polite">
-          <strong>So erscheint es in Alexa</strong>
-          <div id="virtual-group-preview" class="muted">Wähle mindestens eine Entity.</div>
-        </section>
-        <div id="virtual-group-entities" class="virtual-group-entities"></div>
-      </div>
-      <footer>
-        <button id="btn-stage-virtual-group" class="button primary" type="button">In Entwurf übernehmen</button>
-      </footer>
+  <dialog id="virtual-group-dialog" class="dialog-shell group-dialog" aria-labelledby="virtual-group-title">
+    <header>
+      <h2 id="virtual-group-title">Virtuelles Alexa-Gesamtgerät</h2>
+      <button id="btn-close-virtual-group" class="button secondary" type="button">Schließen</button>
+    </header>
+    <div class="dialog-content">
+      <p class="muted">Wähle unterstützte Entities aus beliebigen Home-Assistant-Geräten. Sie erscheinen in Alexa als ein Gerät. Der Entwurf wird lokal gesichert; erst „In Entwurf übernehmen“ plus das zentrale „Fertig“ speichert ihn.</p>
+      <label class="virtual-group-name-field">Name des Alexa-Gesamtgeräts<input id="virtual-group-name" maxlength="128" autocomplete="off" placeholder="z. B. Zisterne"></label>
+      <input id="virtual-group-search" class="virtual-group-search" type="search" placeholder="Entität, Gerät oder Bereich suchen">
+      <label class="check"><input id="virtual-group-show-all" type="checkbox"> Weitere Funktionen hinzufügen</label>
+      <section class="group-preview" aria-live="polite">
+        <strong>So erscheint es in Alexa</strong>
+        <div id="virtual-group-preview" class="muted">Wähle mindestens eine Entity.</div>
+      </section>
+      <div id="virtual-group-entities" class="virtual-group-entities"></div>
     </div>
+    <footer>
+      <button id="btn-stage-virtual-group" class="button primary" type="button">In Entwurf übernehmen</button>
+    </footer>
   </dialog>
 
   <script>document.documentElement.dataset.ingressPath="{{INGRESS_PATH}}";</script>
