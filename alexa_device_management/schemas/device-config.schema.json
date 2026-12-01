@@ -17,6 +17,12 @@
       "type": "object",
       "additionalProperties": true
     },
+    "entity_aliases": {
+      "type": "object",
+      "description": "Explicit Home Assistant wrapper entity IDs mapped directly to the source entity they represent.",
+      "propertyNames": {"pattern": "^[a-z_]+\\.[a-z0-9_]+$"},
+      "additionalProperties": {"type": "string", "pattern": "^[a-z_]+\\.[a-z0-9_]+$"}
+    },
     "devices": {
       "type": "object",
       "propertyNames": {

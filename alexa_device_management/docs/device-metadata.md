@@ -29,7 +29,17 @@ exported functions, and `capability_names` provides friendly names for relay
 controls and multiple range controllers. Numeric sensor values can be added
 to a virtual endpoint as read-only RangeControllers with a chosen Alexa unit
 and explicit range. Functions omitted from a saved group are removed from the native
-export; reconciliation then retires endpoints no longer selected. Unchanged
+export; reconciliation then retires endpoints no longer selected. An enabled
+binding in a combined endpoint takes precedence over the same binding entity
+in standalone endpoints, including those from an older configuration. Other
+bindings in a standalone endpoint remain available. On a full Alexa sync, the
+app retires standalone endpoints with no remaining active bindings.
+
+Optional top-level `entity_aliases` identifies wrapper entities that control
+the same physical function. For example, `light.hood_lamp: switch.hood_lamp`
+reserves both IDs for the combined endpoint whenever it exports either ID.
+Alias values point directly to source entities, and the original bindings
+remain in the stored configuration. Unchanged
 native configuration does not produce another Alexa report; failed reports
 and explicit manual sync remain retryable. On explicit manual sync only,
 already-enabled v6 endpoints without a saved grouping/profile override are

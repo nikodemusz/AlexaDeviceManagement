@@ -17,6 +17,7 @@ import alexa_group_manager
 import ha_export
 import native_export
 import native_lifecycle
+from device_model import effective_devices
 from native_identity import embedded_native_endpoint_ids
 from native_skill_config import NativeSkillConfigStore
 
@@ -483,7 +484,7 @@ def _native_bindings(config: dict[str, Any]) -> dict[str, list[str]]:
     bindings: dict[str, list[str]] = {}
     if not config.get("enabled"):
         return bindings
-    for endpoint_id, device in config.get("devices", {}).items():
+    for endpoint_id, device in effective_devices(config).items():
         if not device.get("enabled", True):
             continue
         for capability in device.get("capabilities", []):

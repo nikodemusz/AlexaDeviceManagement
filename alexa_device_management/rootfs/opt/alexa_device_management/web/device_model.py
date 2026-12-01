@@ -195,6 +195,35 @@ def validate_devices(devices: Any) -> dict[str, dict[str, Any]]:
     return result
 
 
+def effective_devices(config: dict[str, Any]) -> dict[str, Any]:
+    """An active combined endpoint takes precedence over standalone exports."""
+    devices = config.get("devices", {})
+    aliases = config.get("entity_aliases", {})
+    grouped = {
+        aliases.get(cap["entity_id"], cap["entity_id"])
+        for device in devices.values()
+        if device.get("enabled", True) and device.get("group_mode") == "combined"
+        for cap in device.get("capabilities", [])
+        if cap.get("enabled", True)
+    }
+    result = {}
+    for key, device in devices.items():
+        caps = device.get("capabilities", [])
+        if device.get("group_mode") == "combined" or not device.get("enabled", True):
+            result[key] = device
+            continue
+        visible = [
+            {**cap, "enabled": False}
+            if cap.get("enabled", True) and aliases.get(cap["entity_id"], cap["entity_id"]) in grouped
+            else cap
+            for cap in caps
+        ]
+        result[key] = ({**device, "capabilities": visible,
+                        "enabled": any(cap.get("enabled", True) for cap in visible)}
+                       if visible != caps else device)
+    return result
+
+
 def device_preview(devices: dict[str, Any]) -> list[dict[str, Any]]:
     """One discovery-preview record per logical Alexa endpoint."""
     valid = validate_devices(devices)

@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import tempfile
 from copy import deepcopy
 from typing import Any
 
 import yaml
 
-from device_model import validate_devices
+from device_model import effective_devices, validate_devices
 
 
 class NativeSkillConfigError(ValueError):
@@ -43,13 +44,22 @@ class NativeSkillConfigStore:
             raise NativeSkillConfigError("locale must be a non-empty string")
         if "devices" not in value:
             raise NativeSkillConfigError("Missing devices mapping")
+        aliases = value.get("entity_aliases", {})
+        def is_entity_id(entity_id):
+            return isinstance(entity_id, str) and re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", entity_id)
+
+        if not isinstance(aliases, dict) or any(
+            not is_entity_id(alias) or not is_entity_id(target) or target in aliases
+            for alias, target in aliases.items()
+        ):
+            raise NativeSkillConfigError("entity_aliases must map entity IDs directly to distinct source entity IDs.")
         normalized = deepcopy(value)
         normalized["devices"] = validate_devices(value["devices"])
         if normalized["enabled"] and sum(
             bool(device.get("enabled", True) and any(
                 capability.get("enabled", True) for capability in device.get("capabilities", [])
             ))
-            for device in normalized["devices"].values()
+            for device in effective_devices(normalized).values()
         ) > 300:
             raise NativeSkillConfigError("Alexa erlaubt höchstens 300 aktive Endpunkte.")
         return normalized

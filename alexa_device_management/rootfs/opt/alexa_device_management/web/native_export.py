@@ -14,6 +14,7 @@ from aiohttp import web
 import alexa_event_support as support
 import ha_control
 import ha_export
+from device_model import effective_devices
 from native_migration import candidate
 from native_skill_config import NativeSkillConfigStore
 
@@ -26,7 +27,7 @@ def revision(config):
 
 def entity_settings(native):
     result = {}
-    for key, device in native.get("devices", {}).items():
+    for key, device in effective_devices(native).items():
         for capability in device.get("capabilities", []):
             entity_id = capability["entity_id"]
             capability_names = capability.get("capability_names") or []
