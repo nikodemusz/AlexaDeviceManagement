@@ -339,11 +339,20 @@
     if (!entity || !["sensor", "number", "input_number"].includes(entity.domain)) return false;
     return Number.isFinite(Number(entity.state)) && String(entity.state ?? "").trim() !== "";
   }
-  function virtualProfileOptions(entity, keepExisting = false) {
+  function virtualProfileOptions(entity) {
     const options = [];
-    if (capabilityOptions(entity).length) options.push({id: "standard", label: "Standardfunktionen"});
+    const standard = capabilityOptions(entity);
+    if (standard.length) options.push({id: "standard", label: "Standardfunktionen"});
     if (canUseReadOnlyRange(entity)) options.push({id: "read_only_range", label: "Zahlenwert (nur lesen, Alexa-Slider)"});
-    if (keepExisting) options.push({id: "preserve", label: "Bisherige Alexa-Funktion beibehalten"});
+    const saved = config?.entities?.[entity.entity_id];
+    if (saved?.native_endpoint_ids?.length) {
+      const preserve = {id: "preserve", label: "Bisherige Alexa-Funktion beibehalten"};
+      const needsFanSpeed = entity.domain === "fan" && standard.some(option => option.id === "Alexa.RangeController")
+        && !saved.capabilities?.includes("Alexa.RangeController") && !saved.read_only
+        && saved.capability_mode !== "custom" && saved.display_category_mode !== "custom";
+      if (needsFanSpeed) options.push(preserve);
+      else options.unshift(preserve);
+    }
     return options;
   }
   function virtualCapabilityLabels(entity, profile) {
@@ -1147,22 +1156,16 @@
     for (const device of model?.devices || []) for (const entity of device.entities || []) {
       const isSelected = selected.has(entity.entity_id);
       const text = `${device.name || ""} ${device.area_name || ""} ${entity.name || ""} ${entity.entity_id}`.toLocaleLowerCase();
-      const supported = virtualProfileOptions(entity, isSelected || existing?.members?.includes(entity.entity_id)).length;
+      const supported = virtualProfileOptions(entity).length;
       if (supported && (isSelected || ((showAll || query) && (!query || text.includes(query))))) candidates.push({device, entity, isSelected});
     }
     const selectedRows = candidates.filter(item => item.isSelected);
     const otherRows = candidates.filter(item => !item.isSelected);
     for (const {device, entity} of [...selectedRows, ...otherRows.slice(0, virtualVisibleCount)]) {
-        const keepExisting = existing?.members?.includes(entity.entity_id) || selected.has(entity.entity_id);
-        const options = virtualProfileOptions(entity, keepExisting);
+        const options = virtualProfileOptions(entity);
         if (!options.length) continue;
         let profile = profiles[entity.entity_id];
-        if (!profile) {
-          profile = keepExisting ? {mode: "preserve"}
-            : capabilityOptions(entity).length ? {mode: "standard"} : {mode: "read_only_range"};
-        }
-        const supportedModes = new Set(options.map(option => option.id));
-        if (!supportedModes.has(profile.mode)) profile = {mode: options[0].id};
+        if (!options.some(option => option.id === profile?.mode)) profile = {mode: options[0].id};
         const defaultName = existing?.capabilities?.find(cap => cap.entity_id === entity.entity_id)?.capability_names?.[0]
           || entityConfig(entity.entity_id).name || entity.name || entity.entity_id;
         const name = memberNames[entity.entity_id] || defaultName;
@@ -1286,10 +1289,7 @@
       const places = [...new Set(selectedIds.map(id => entityLocation(id)?.device.area_name).filter(Boolean))];
       spec = {group_id: `virtual:${randomId}`, name: places.length === 1 ? places[0] : "", entity_ids: [...selectedIds], names: {}, profiles: {}, display_category: "OTHER", complete: false};
       for (const id of selectedIds) {
-        const settings = entityConfig(id);
-        spec.names[id] = settings.name || entityLocation(id)?.entity.name || id;
-        spec.profiles[id] = settings.native_endpoint_ids?.length ? {mode: "preserve"}
-          : capabilityOptions(entityLocation(id).entity).length ? {mode: "standard"} : {mode: "read_only_range"};
+        spec.names[id] = entityConfig(id).name || entityLocation(id)?.entity.name || id;
       }
     }
     activeVirtualGroupId = spec.group_id;

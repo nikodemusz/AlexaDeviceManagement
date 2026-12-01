@@ -137,11 +137,13 @@ class NativeDeviceContractTests(unittest.TestCase):
         state = self.states[entity]
         if not self.apply_services:
             return []
-        if endpoint in ("/services/light/turn_on", "/services/switch/turn_on", "/services/input_boolean/turn_on"):
+        if endpoint in ("/services/light/turn_on", "/services/switch/turn_on",
+                        "/services/input_boolean/turn_on", "/services/fan/turn_on"):
             state["state"] = "on"
             if "brightness_pct" in payload:
                 state["attributes"]["brightness"] = round(payload["brightness_pct"] * 255 / 100)
-        elif endpoint in ("/services/light/turn_off", "/services/switch/turn_off", "/services/input_boolean/turn_off"):
+        elif endpoint in ("/services/light/turn_off", "/services/switch/turn_off",
+                          "/services/input_boolean/turn_off", "/services/fan/turn_off"):
             state["state"] = "off"
             if entity.startswith("light."):
                 state["attributes"]["brightness"] = 0
@@ -355,6 +357,54 @@ class NativeDeviceContractTests(unittest.TestCase):
         self.control("native:hood", "Alexa.RangeController", "AdjustRangeValue", {"rangeValueDelta": 25},
                      "/services/fan/set_percentage", {"entity_id": entity_id, "percentage": 75},
                      prop, 75, "fan.speed")
+
+    def test_hood_discovery_and_controls_for_an_existing_fan_and_light(self):
+        from native_export import apply_virtual_device_group
+
+        fan, light = "fan.test_hood", "light.test_hood_lamp"
+        self.config["devices"]["old_fan"] = {
+            "name": "Dunstabzug", "display_category": "OTHER",
+            "capabilities": [{"interface": "Alexa.PowerController", "entity_id": fan}],
+        }
+        self.config["devices"]["old_light"] = {
+            "name": "Licht", "display_category": "LIGHT",
+            "capabilities": [{"interface": "Alexa.PowerController", "entity_id": light}],
+        }
+        inventory = {"devices": [{"entities": [
+            {"entity_id": fan, "domain": "fan", "supported_features": 49, "percentage_step": 25.0},
+            {"entity_id": light, "domain": "light", "supported_color_modes": ["onoff"]},
+        ]}]}
+        self.config = apply_virtual_device_group(
+            self.config, "virtual:hood", [light, fan], "Dunstabzug", inventory,
+            names={light: "Haubenlicht", fan: "Lüfter"}, profiles={light: {"mode": "preserve"}},
+        )
+        for schema in ("native-skill", "device-config"):
+            validate(self.config, json.loads((ROOT / f"schemas/{schema}.schema.json").read_text()))
+        self.assertNotIn("old_fan", self.config["devices"])
+        self.assertNotIn("old_light", self.config["devices"])
+        endpoint_id = "native:virtual:hood"
+        endpoint = next(item for item in self.discover() if item["endpointId"] == endpoint_id)
+        self.assertEqual(endpoint["displayCategories"], ["FAN"])
+        capabilities = {cap["interface"]: cap for cap in endpoint["capabilities"]}
+        self.assertIn("Alexa.PowerController", capabilities)
+        speed = capabilities["Alexa.RangeController"]
+        self.assertEqual(speed["instance"], "fan.speed")
+        self.assertEqual(speed["configuration"]["supportedRange"]["precision"], 25)
+        toggle = capabilities["Alexa.ToggleController"]
+        instance = toggle["instance"]
+        self.assertEqual(toggle["capabilityResources"]["friendlyNames"][0]["value"]["text"], "Haubenlicht")
+
+        self.states[fan] = {"state": "on", "attributes": {"percentage": 50}, "last_updated": UPDATED}
+        self.states[light] = {"state": "off", "attributes": {}, "last_updated": UPDATED}
+        self.requests.clear()
+        self.control(endpoint_id, "Alexa.ToggleController", "TurnOn", {}, "/services/light/turn_on",
+                     {"entity_id": light}, ("Alexa.ToggleController", "toggleState", instance), "ON", instance)
+        self.assertEqual(self.states[fan]["attributes"]["percentage"], 50)
+        self.requests.clear()
+        self.services.clear()
+        self.control(endpoint_id, "Alexa.PowerController", "TurnOff", {}, "/services/fan/turn_off",
+                     {"entity_id": fan}, ("Alexa.PowerController", "powerState", None), "OFF")
+        self.assertEqual(self.states[light]["state"], "on")
 
     def test_cover_absolute_position_and_status(self):
         self.control("native:blind", "Alexa.RangeController", "SetRangeValue", {"rangeValue": 64},
