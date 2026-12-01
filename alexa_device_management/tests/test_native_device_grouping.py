@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "rootfs/opt/alexa_device_management/web"))
 
 from native_export import (
-    apply_device_group, apply_virtual_device_group, entity_settings,
+    apply_device_group, apply_entities, apply_virtual_device_group, entity_settings,
     normalize_active_device_groups, standard_device_group,
 )
 from native_skill_config import NativeSkillConfigStore
@@ -161,6 +161,44 @@ class NativeDeviceGroupingTests(unittest.TestCase):
         self.assertEqual(settings["switch.relay_b"]["name"], "Keller")
         self.assertEqual(settings["switch.relay_a"]["logical_device_name"], "Heizrelais")
         self.assertTrue(all(value["enabled"] for value in settings.values()))
+
+    def test_hood_standard_group_can_be_edited_and_split_again(self):
+        fan = "fan.hood"
+        light = "switch.hood_light"
+        device = {"device_id": "hood", "name": "Dunstabzug", "entities": [
+            {"entity_id": fan, "domain": "fan", "supported_features": 49, "percentage_step": 25.0},
+            {"entity_id": light, "domain": "switch", "name": "Haubenlicht"},
+        ]}
+        inventory = {"devices": [device]}
+        standard = standard_device_group(device)
+        self.assertEqual((standard["mode"], standard["endpoint_count"]), ("combined", 1))
+
+        grouped = apply_device_group(self.native, "hood", [fan, light], "combined", "Dunstabzug",
+                                     inventory, {fan: "Lüfter", light: "Licht"})
+        group_key, group = next(iter(grouped["devices"].items()))
+        self.assertEqual(group["display_category"], "FAN")
+        self.assertEqual({(cap["entity_id"], cap["interface"]) for cap in group["capabilities"]}, {
+            (fan, "Alexa.PowerController"), (fan, "Alexa.RangeController"), (light, "Alexa.ToggleController"),
+        })
+        settings = entity_settings(grouped)
+        self.assertEqual(settings[light]["display_category"], "LIGHT")
+        settings[light].update(name="Haubenbeleuchtung", read_only=True,
+                               display_category="SWITCH", display_category_mode="custom")
+        edited = apply_entities(grouped, settings, inventory)
+        self.assertEqual(edited["devices"][group_key]["display_category"], "FAN")
+        old_toggle = next(cap for cap in group["capabilities"] if cap["entity_id"] == light)
+        new_toggle = next(cap for cap in edited["devices"][group_key]["capabilities"]
+                          if cap["entity_id"] == light)
+        self.assertEqual(new_toggle["instance"], old_toggle["instance"])
+        self.assertEqual(new_toggle["capability_names"], ["Haubenbeleuchtung"])
+        self.assertTrue(new_toggle["read_only"])
+
+        separate = apply_device_group(edited, "hood", [fan, light], "separate", "", inventory)
+        self.assertEqual(set(separate["devices"]), {f"ha:{fan}", f"ha:{light}"})
+        restored = separate["devices"][f"ha:{light}"]["capabilities"][0]
+        self.assertEqual(restored["interface"], "Alexa.PowerController")
+        self.assertNotIn("instance", restored)
+        self.assertTrue(restored["read_only"])
 
     def test_combined_roller_shutters_get_distinct_position_sliders(self):
         inventory = {"devices": [{

@@ -12,14 +12,24 @@ const entities = [
   {entity_id:'switch.relay_b',domain:'switch',name:'Steckdose',category_suggestion:'SWITCH'},
   {entity_id:'sensor.temperature',domain:'sensor',name:'Temperatur',device_class:'temperature',state:'21',category_suggestion:'TEMPERATURE_SENSOR'},
 ];
+const hoodFan = {entity_id:'fan.hood',domain:'fan',name:'Lüfter',supported_features:49,percentage_step:25};
+const hoodLight = {entity_id:'switch.hood_light',domain:'switch',name:'Haubenlicht'};
 let configuration = {schema_version:6,native_enabled:true,native_revision:'initial',entities:{},virtual_groups:[]};
 for (const [index,e] of entities.entries()) configuration.entities[e.entity_id] = {
   enabled:true,name:e.name,group_mode:index<2?'combined':'',logical_device_name:index<2?'Wohnzimmer Relais':e.name,
   native_endpoint_ids:[index<2?'native:relay':'native:temperature'],read_only:index===2,
   display_category:index<2?'SWITCH':'TEMPERATURE_SENSOR',display_category_mode:'standard',
   capability_mode:'standard',capabilities:[index<2?'Alexa.PowerController':'Alexa.TemperatureSensor']};
+for (const entity of [hoodFan, hoodLight]) {
+  configuration.entities[entity.entity_id] = {
+    enabled:true, name:entity.name, native_endpoint_ids:[`native:ha:${entity.entity_id}`],
+    display_category:entity.domain === 'fan' ? 'OTHER' : 'LIGHT', display_category_mode:'standard',
+    read_only:false, capability_mode:'standard', capabilities:['Alexa.PowerController']
+  };
+}
 const devices = [{device_id:'relay',name:'Doppelrelais',area_id:'living',area_name:'Wohnzimmer',entities:entities.slice(0,2)},
-  {device_id:'sensor',name:'Raumsensor',area_id:'living',area_name:'Wohnzimmer',entities:entities.slice(2)}];
+  {device_id:'sensor',name:'Raumsensor',area_id:'living',area_name:'Wohnzimmer',entities:entities.slice(2)},
+  {device_id:'hood',name:'Dunstabzug',area_id:'living',area_name:'Wohnzimmer',entities:[hoodFan, hoodLight]}];
 devices.push({device_id:'giant',name:'Viele Entitäten',area_id:'living',area_name:'Wohnzimmer',entities:Array.from({length:500},(_,j)=>({entity_id:`switch.giant_${j}`,domain:'switch',name:`Ausgang ${j}`}))});
 for(let i=0;i<28;i++) devices.push({device_id:`d${i}`,name:`Weiteres Gerät ${i+1}`,area_id:'living',area_name:'Wohnzimmer',entities:[{entity_id:`switch.extra_${i}`,domain:'switch',name:`Ausgang ${i+1}`} ]});
 for(let i=0;i<200;i++) devices.push({device_id:`basement${i}`,name:`Keller ${i}`,area_id:'basement',area_name:'Keller',entities:Array.from({length:12},(_,j)=>({entity_id:`switch.basement_${i}_${j}`,domain:'switch',name:`Ausgang ${i}-${j}`}))});
@@ -55,6 +65,81 @@ const server = http.createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':filename.endsWith('.js')?'text/javascript':filename.endsWith('.css')?'text/css':'text/html'});
   res.end(filename.endsWith('.html')?content.toString().replaceAll('{{INGRESS_PATH}}','').replaceAll('{{OVERVIEW_ASSET_VERSION}}','test'):content);
 });
+
+async function checkMobileGroupDialog(browser, url) {
+  const page = await browser.newPage({
+    viewport: {width: 320, height: 480}, isMobile: true, hasTouch: true, deviceScaleFactor: 1
+  });
+  try {
+    await page.goto(url);
+    await page.locator('[data-action="toggle-area"][data-area="living"]').tap();
+    await page.locator('#btn-start-edit').tap();
+    for (const entity of [hoodFan, hoodLight]) {
+      await page.locator(`[data-combine-entity="${entity.entity_id}"]`).check();
+    }
+    await page.evaluate(() => window.scrollTo(0, 800));
+    const scrollPosition = () => page.evaluate(() => window.scrollY);
+    const listScroll = await scrollPosition();
+    assert(listScroll > 500);
+    await page.locator('#btn-combine-selection').tap();
+    const dialog = page.locator('#virtual-group-dialog');
+    const body = dialog.locator('.dialog-content');
+    const save = dialog.locator('#btn-stage-virtual-group');
+    await dialog.locator('#virtual-group-name').fill('Dunstabzug');
+    assert.equal(await dialog.locator('[data-vgroup-profile="fan.hood"]').inputValue(), 'standard');
+    assert.equal(await dialog.locator('[data-vgroup-profile="switch.hood_light"]').inputValue(), 'preserve');
+    assert.match(await dialog.locator('#virtual-group-preview').textContent(), /Lüfterstufe/);
+    await dialog.locator('#virtual-group-show-all').tap();
+
+    const saveBox = await save.boundingBox();
+    assert(saveBox && saveBox.x >= 0 && saveBox.x + saveBox.width <= 320 &&
+      saveBox.y >= 0 && saveBox.y + saveBox.height <= 480, 'The entire group action fits in the portrait viewport');
+    assert.equal(await save.evaluate(button => {
+      const {x, y, width, height} = button.getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2) === button;
+    }), true);
+    assert.equal(await scrollPosition(), listScroll);
+    const before = await body.evaluate(element => element.scrollTop);
+    const bounds = await body.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const center = Math.round(bounds.x + bounds.width / 2);
+    const y = Math.round(bounds.y + bounds.height * .8);
+    async function swipe(x) {
+      await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+      for (let distance = 25; distance <= 150; distance += 25) {
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: y - distance}]});
+      }
+      await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    }
+    await swipe(center);
+    await page.waitForFunction(previous =>
+      document.querySelector('#virtual-group-dialog .dialog-content').scrollTop > previous, before, {timeout: 2000});
+    assert.equal(await scrollPosition(), listScroll);
+    await page.screenshot({path: path.join(artifacts, 'group-dialog-mobile.png')});
+    await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await swipe(center);
+    await swipe(3);
+    assert.equal(await scrollPosition(), listScroll);
+    assert.deepEqual(await save.boundingBox(), saveBox);
+    await save.tap();
+    await dialog.waitFor({state: 'hidden'});
+    const afterSave = await scrollPosition();
+    assert(afterSave > 500, 'Closing the dialog keeps the device list in view');
+    await page.mouse.move(3, y);
+    await page.mouse.wheel(0, 100);
+    await page.waitForFunction(previous => window.scrollY > previous, afterSave, {timeout: 2000});
+    await page.locator('#btn-finish-edit').tap();
+    await page.locator('#btn-start-edit').waitFor();
+    const saved = writes.find(write => write.path === '/api/native-export/virtual-group'
+      && write.body.name === 'Dunstabzug');
+    assert.deepEqual(saved?.body.profiles, {
+      'fan.hood': {mode:'standard'}, 'switch.hood_light': {mode:'preserve'}
+    });
+  } finally {
+    await page.close();
+  }
+}
+
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const browser=await chromium.launch({executablePath:process.env.ADM_BROWSER_EXECUTABLE || undefined,headless:true});
@@ -200,7 +285,8 @@ const server = http.createServer(async(req,res)=>{
     await list.waitForFunction(() => !document.getElementById('btn-refresh').disabled);
     assert.equal(await list.locator('#notice').isVisible(),false);
     await list.close();
+    await checkMobileGroupDialog(browser, `http://127.0.0.1:${server.address().port}`);
     assert.deepEqual(errors,[]);
-    console.log('PASS: names, endpoint names, type/access save + reload, sensor guard, selection across filters/reload, contextual grouping, desktop/mobile sticky controls and scroll search, stable list during refresh, no horizontal overflow or JS errors.');
+    console.log('PASS: editor, grouping, mobile dialog save and touch scrolling, sticky controls, scroll search, and stable list during refresh.');
   } finally {await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

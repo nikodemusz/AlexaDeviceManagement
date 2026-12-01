@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.16.1
+
+- In der mobilen Hochkantansicht bleiben die Aktionen zum Speichern und Übernehmen am unteren Rand der Gruppierungsdialoge sichtbar. Wischgesten scrollen die Vorschau und die Entitätsliste im Dialog.
+- Ein Dunstabzug lässt sich als gemeinsames Alexa-Gerät mit Lüfterstufen und separat schaltbarem Haubenlicht speichern. Der Gruppierungsdialog kann bisherige Funktionen aus bereits exportierten Einzelgeräten übernehmen.
+
 ## 3.16.0
 
 - Lüfter und Dunstabzüge können als „Lüfter“ mit Ein/Aus und den von Home Assistant gemeldeten Geschwindigkeitsstufen an Alexa exportiert werden.

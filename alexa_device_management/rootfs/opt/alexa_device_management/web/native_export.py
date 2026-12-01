@@ -31,10 +31,8 @@ def entity_settings(native):
             entity_id = capability["entity_id"]
             capability_names = capability.get("capability_names") or []
             interface = capability.get("interface")
-            # A combined relay uses ToggleController on the wire. In the
-            # editor it remains the same user-facing "switch" function.
-            editor_interface = ("Alexa.PowerController" if interface == "Alexa.ToggleController"
-                                and str(capability.get("instance", "")).startswith("power_")
+            # Named sub-controls remain on/off functions in the editor.
+            editor_interface = ("Alexa.PowerController" if _is_power_toggle(capability)
                                 else interface)
             name = (capability_names[0] if device.get("group_mode") == "combined" and capability_names
                     else device.get("name", key))
@@ -206,37 +204,58 @@ def _entity_capabilities(entity_id, settings, entity, *, mode="standard", select
     return catalog
 
 
-def _normalize_combined_power_controllers(devices):
-    """Use unique ToggleController instances for multiple combined relays."""
-    for device in devices.values():
-        if device.get("group_mode") != "combined":
-            continue
-        powers = [cap for cap in device.get("capabilities", [])
-                  if cap.get("interface") == "Alexa.PowerController"]
-        toggles = [cap for cap in device.get("capabilities", [])
-                   if cap.get("interface") == "Alexa.ToggleController"
-                   and str(cap.get("instance", "")).startswith("power_")]
-        if len(powers) + len(toggles) <= 1:
-            continue
-        controls = powers + toggles
-        unsupported = [cap["entity_id"] for cap in controls
-                       if not cap["entity_id"].startswith(("switch.", "input_boolean."))]
-        if unsupported:
-            raise ValueError("Mehrere Alexa-Schaltfunktionen lassen sich nur bei Relais zusammenfassen. "
-                             "Verwende einzelne Alexa-Geräte für: " + ", ".join(unsupported))
-        for capability in powers:
-            capability["interface"] = "Alexa.ToggleController"
-            capability["instance"] = "power_" + hashlib.sha256(
-                capability["entity_id"].encode("utf-8")).hexdigest()[:12]
-            capability.setdefault("capability_names", [capability["entity_id"]])
+def _is_power_toggle(capability):
+    return (capability.get("interface") == "Alexa.ToggleController"
+            and str(capability.get("instance", "")).startswith("power_"))
+
+
+def _single_group_fan(capabilities):
+    fans = {cap["entity_id"]: cap for cap in capabilities if cap["entity_id"].startswith("fan.")}
+    return next(iter(fans.values())) if len(fans) == 1 else None
+
+
+def _fan_group_category(capabilities):
+    fan = _single_group_fan(capabilities)
+    if not fan:
+        return None
+    if fan.get("display_category_mode") == "custom":
+        return fan.get("display_category") or "FAN"
+    return "FAN"
+
+
+def _combine_power_controls(capabilities):
+    """Keep the fan's main power and use named toggles for auxiliary outputs."""
+    controls = [cap for cap in capabilities
+                if cap["interface"] == "Alexa.PowerController" or _is_power_toggle(cap)]
+    fan = _single_group_fan(capabilities)
+    if not fan and len(controls) <= 1:
+        return
+    fan_id = fan["entity_id"] if fan else None
+    auxiliary = [cap for cap in controls if cap["entity_id"] != fan_id]
+    allowed_outputs = ("switch.", "input_boolean.", "light.") if fan else ("switch.", "input_boolean.")
+    unsupported = [cap["entity_id"] for cap in auxiliary
+                   if not cap["entity_id"].startswith(allowed_outputs)
+                   and not (_is_power_toggle(cap) and cap["entity_id"].startswith("light."))]
+    if unsupported:
+        raise ValueError("Diese Ein/Aus-Funktionen brauchen getrennte Alexa-Geräte: "
+                         + ", ".join(unsupported))
+    for cap in controls:
+        entity_id = cap["entity_id"]
+        if entity_id == fan_id:
+            cap["interface"] = "Alexa.PowerController"
+            cap.pop("instance", None)
+        elif cap["interface"] == "Alexa.PowerController":
+            cap["interface"] = "Alexa.ToggleController"
+            cap["instance"] = "power_" + hashlib.sha256(entity_id.encode("utf-8")).hexdigest()[:12]
+            cap.setdefault("capability_names", [entity_id])
 
 
 def standard_device_group(ha_device):
     """Return the safe standard export for one physical HA device.
 
     The default keeps useful controls together where Alexa can address them
-    unambiguously. Multiple relay switches can be represented as named toggle
-    instances; repeated non-instance controllers stay separate endpoints.
+    unambiguously. Relays and fan accessories can use named toggle instances;
+    repeated non-instance controllers stay separate endpoints.
     """
     device_name = str(ha_device.get("name") or ha_device.get("device_id") or "Gerät")
     entities = [entity for entity in ha_device.get("entities", [])
@@ -291,11 +310,14 @@ def standard_device_group(ha_device):
     for interface, members in interface_entities.items():
         if len(members) <= 1:
             continue
-        if interface == "Alexa.PowerController" and all(
-            entity["entity_id"].startswith(("switch.", "input_boolean."))
-            for entity in members
-        ):
-            reason = "relay_outputs"
+        if interface == "Alexa.PowerController":
+            combined = [cap.copy() for caps in capabilities.values() for cap in caps]
+            try:
+                _combine_power_controls(combined)
+            except ValueError:
+                mode, reason = "separate", "separate_controls"
+                break
+            reason = "fan_controls" if _single_group_fan(combined) else "relay_outputs"
         elif interface == "Alexa.RangeController" and all(
             entity["entity_id"].startswith("cover.") for entity in members
         ):
@@ -474,9 +496,14 @@ def apply_entities(native, requested, inventory):
                 if device.get("group_mode") == "combined":
                     categories = {cap.get("display_category", device.get("display_category", "OTHER"))
                                   for cap in device["capabilities"]}
-                    device_changes["display_category"] = next(iter(categories)) if len(categories) == 1 else "OTHER"
+                    device_changes["display_category"] = (
+                        _fan_group_category(device["capabilities"])
+                        or (next(iter(categories)) if len(categories) == 1 else "OTHER")
+                    )
             device.update(device_changes)
-    _normalize_combined_power_controllers(proposed["devices"])
+    for device in proposed["devices"].values():
+        if device.get("group_mode") == "combined":
+            _combine_power_controls(device.get("capabilities", []))
     return NativeSkillConfigStore.validate(proposed)
 
 
@@ -588,26 +615,8 @@ def apply_device_group(native, device_id, entity_ids, mode, group_name, inventor
         group_name = str(group_name or "").strip()
         if not group_name or len(group_name) > 128:
             raise ValueError("Der Alexa-Gesamtname muss 1 bis 128 Zeichen enthalten.")
-        powers = [cap for values in capabilities_by_entity.values() for cap in values
-                  if cap["interface"] == "Alexa.PowerController"]
-        toggles = [cap for values in capabilities_by_entity.values() for cap in values
-                   if cap["interface"] == "Alexa.ToggleController"
-                   and str(cap.get("instance", "")).startswith("power_")]
-        if len(powers) + len(toggles) > 1:
-            controls = powers + toggles
-            unsupported = [cap["entity_id"] for cap in controls
-                           if not cap["entity_id"].startswith(("switch.", "input_boolean."))]
-            if unsupported:
-                raise ValueError("Mehrere PowerController können nur für Schalter als Alexa-Gesamtgerät kombiniert werden. Verwende einzelne Alexa-Geräte für: " + ", ".join(unsupported))
-            for capability in powers:
-                capability["interface"] = "Alexa.ToggleController"
-                capability["instance"] = "power_" + hashlib.sha256(
-                    capability["entity_id"].encode("utf-8")).hexdigest()[:12]
-                capability["capability_names"] = [
-                    str(names.get(capability["entity_id"]) or capability["entity_id"])
-                ]
-        positions = [cap for values in capabilities_by_entity.values() for cap in values
-                     if cap["interface"] == "Alexa.RangeController"
+        combined = [cap for values in capabilities_by_entity.values() for cap in values]
+        positions = [cap for cap in combined if cap["interface"] == "Alexa.RangeController"
                      and cap["entity_id"].startswith("cover.")]
         if len(positions) > 1:
             for capability in positions:
@@ -618,19 +627,23 @@ def apply_device_group(native, device_id, entity_ids, mode, group_name, inventor
                 ]
         for entity_id, capabilities in capabilities_by_entity.items():
             label = str(names.get(entity_id) or entity_id)
+            template = member_templates[entity_id]
             for capability in capabilities:
                 capability.setdefault("capability_names", [label])
+                capability.setdefault("display_category_mode", template.get("display_category_mode") or "standard")
+                capability.setdefault("display_category", template.get("display_category") or "OTHER")
+                if entity_id.startswith("fan.") and capability["display_category_mode"] == "standard":
+                    capability["display_category"] = "FAN"
                 capability["enabled"] = True
-        combined = [cap for values in capabilities_by_entity.values() for cap in values]
+        _combine_power_controls(combined)
         aliases = list(dict.fromkeys(str(names.get(eid) or eid) for eid in selected))
         description = (old_group or {}).get("description", "")
-        member_categories = {capabilities_by_entity[entity_id][0].get("display_category",
-                             member_templates[entity_id].get("display_category", "OTHER"))
-                             for entity_id in selected}
-        category = (next(iter(member_categories)) if len(member_categories) == 1
-                    else "SWITCH" if all(entity_id.startswith(("switch.", "input_boolean."))
-                                         for entity_id in selected)
-                    else (old_group or {}).get("display_category", "OTHER"))
+        member_categories = {caps[0]["display_category"] for caps in capabilities_by_entity.values()}
+        category = _fan_group_category(combined) or (
+            next(iter(member_categories)) if len(member_categories) == 1
+            else "SWITCH" if all(entity_id.startswith(("switch.", "input_boolean.")) for entity_id in selected)
+            else (old_group or {}).get("display_category", "OTHER")
+        )
         proposed["devices"][group_key] = {
             "name": group_name,
             "description": description,
@@ -652,18 +665,7 @@ def apply_device_group(native, device_id, entity_ids, mode, group_name, inventor
                                          if cap.get("capability_names")), [])
                 name = str(capability_names[0] if capability_names else entity_id)
             existing = proposed["devices"].get(key)
-            capabilities = capabilities_by_entity[entity_id]
-            for capability in capabilities:
-                if (capability.get("interface") == "Alexa.ToggleController"
-                        and str(capability.get("instance", "")).startswith("power_")
-                        and entity_id.startswith(("switch.", "input_boolean."))):
-                    capability["interface"] = "Alexa.PowerController"
-                    capability.pop("instance", None)
-                    capability.pop("capability_names", None)
-                if (capability.get("interface") == "Alexa.RangeController"
-                        and entity_id.startswith("cover.")):
-                    capability["instance"] = "cover.position"
-                    capability["capability_names"] = ["Position"]
+            capabilities = [_restore_separate_capability(cap) for cap in capabilities_by_entity[entity_id]]
             if existing:
                 capabilities = [*existing.get("capabilities", []), *capabilities]
             proposed["devices"][key] = {
@@ -690,8 +692,7 @@ def apply_device_group(native, device_id, entity_ids, mode, group_name, inventor
 def _restore_separate_capability(capability):
     """Turn a member of a combined device back into its standalone control."""
     restored = copy.deepcopy(capability)
-    if (restored.get("interface") == "Alexa.ToggleController"
-            and str(restored.get("instance", "")).startswith("power_")):
+    if _is_power_toggle(restored):
         restored["interface"] = "Alexa.PowerController"
         restored.pop("instance", None)
         restored.pop("capability_names", None)
@@ -755,6 +756,7 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
     if any(not isinstance(entity_id, str) or not entity_id.strip() for entity_id in entity_ids):
         raise ValueError("Ungültige Entity-ID.")
     selected = list(dict.fromkeys(entity_ids))
+    selected_ids = set(selected)
     actual = {}
     for ha_device in inventory.get("devices", []):
         if not isinstance(ha_device, dict):
@@ -766,7 +768,7 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
                     "_device_id": ha_device.get("device_id", ""),
                     "area_name": ha_device.get("area_name", ""),
                 }
-    if not set(selected) <= set(actual):
+    if not selected_ids <= actual.keys():
         raise ValueError("Eine oder mehrere ausgewählte Home-Assistant-Entitäten sind nicht mehr verfügbar.")
 
     group_name = str(group_name or "").strip()
@@ -778,11 +780,19 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
     previous_caps = {}
     if previous_group.get("virtual_device"):
         for cap in previous_group.get("capabilities", []):
-            previous_caps.setdefault(cap["entity_id"], []).append(copy.deepcopy(cap))
+            previous_caps.setdefault(cap["entity_id"], []).append(cap)
     elif group_id in native.get("devices", {}):
         raise ValueError("Die Kennung wird bereits von einem Home-Assistant-Endpunkt verwendet.")
 
+    saved_settings = entity_settings(native)
+    saved_caps = {}
+    for device in native.get("devices", {}).values():
+        for cap in device.get("capabilities", []):
+            if cap["entity_id"] in selected_ids:
+                saved_caps.setdefault(cap["entity_id"], []).append(cap)
     member_caps = {}
+    member_names = {}
+    member_categories = {}
     for entity_id in selected:
         entity = actual[entity_id]
         member_name = str(names.get(entity_id) or entity.get("name") or entity_id).strip()
@@ -792,10 +802,15 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
         if not isinstance(profile, dict):
             raise ValueError(f"Ungültiges Funktionsprofil für {entity_id}.")
         mode = profile.get("mode", "standard")
+        saved = saved_settings.get(entity_id, {}) if mode == "preserve" else {}
+        category_mode = profile.get("display_category_mode") or saved.get("display_category_mode") or "standard"
+        requested_category = profile.get("display_category") or saved.get("display_category")
+        category = _display_category(entity_id, entity, requested_category, category_mode)
         if mode == "preserve":
-            if entity_id not in previous_caps:
+            original = previous_caps.get(entity_id) or saved_caps.get(entity_id)
+            if not original:
                 raise ValueError(f"Für {entity_id} gibt es keine gespeicherte Alexa-Funktion zum Übernehmen.")
-            capabilities = copy.deepcopy(previous_caps[entity_id])
+            capabilities = copy.deepcopy(original)
         elif mode == "read_only_range":
             if entity.get("domain") not in {"sensor", "number", "input_number"}:
                 raise ValueError(f"Ein lesbarer Zahlenwert wird für {entity_id} benötigt.")
@@ -824,13 +839,10 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
                 "maximum": maximum, "precision": precision, "read_only": True,
             }]
         elif mode in ("standard", "custom"):
-            display_category_mode = profile.get("display_category_mode", "standard")
-            display_category = profile.get("display_category") or _display_category(entity_id, entity, None)
             selected_interfaces = profile.get("capabilities") if mode == "custom" else None
             capabilities = _entity_capabilities(
                 entity_id,
-                {"enabled": True, "display_category": display_category,
-                 "display_category_mode": display_category_mode},
+                {"enabled": True, "display_category": category, "display_category_mode": category_mode},
                 entity, mode=mode, selected=selected_interfaces,
             )
         else:
@@ -838,21 +850,16 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
         if not capabilities:
             raise ValueError(f"Für {entity_id} gibt es kein unterstütztes Alexa-Funktionsprofil.")
         for capability in capabilities:
-            capability["enabled"] = True
-            if capability.get("interface") in {"Alexa.ToggleController", "Alexa.RangeController"}:
+            capability.setdefault("enabled", True)
+            capability.update(display_category=category, display_category_mode=category_mode)
+            if capability.get("instance") != "fan.speed":
                 capability["capability_names"] = [member_name]
         member_caps[entity_id] = capabilities
+        member_names[entity_id] = member_name
+        member_categories[entity_id] = category
 
     combined = [cap for entity_id in selected for cap in member_caps[entity_id]]
-    # Several switch outputs can share one Alexa endpoint as named toggles.
-    powers = [cap for cap in combined if cap.get("interface") == "Alexa.PowerController"]
-    if len(powers) > 1:
-        if not all(cap["entity_id"].startswith(("switch.", "input_boolean.")) for cap in powers):
-            raise ValueError("Mehrere Ein/Aus-Funktionen lassen sich nur für Relais als Alexa-Gesamtgerät gruppieren.")
-        for cap in powers:
-            cap["interface"] = "Alexa.ToggleController"
-            cap["instance"] = "power_" + hashlib.sha256(cap["entity_id"].encode("utf-8")).hexdigest()[:12]
-            cap["capability_names"] = [str(names.get(cap["entity_id"]) or cap["entity_id"])]
+    _combine_power_controls(combined)
     covers = [cap for cap in combined if cap.get("interface") == "Alexa.RangeController"
               and cap.get("entity_id", "").startswith("cover.")]
     if len(covers) > 1:
@@ -871,7 +878,7 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
             proposed["devices"].pop(endpoint_id, None)
             continue
         keep = [cap for cap in device.get("capabilities", [])
-                if cap.get("entity_id") not in set(selected)]
+                if cap.get("entity_id") not in selected_ids]
         if len(keep) == len(device.get("capabilities", [])):
             continue
         if keep:
@@ -882,7 +889,7 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
         else:
             proposed["devices"].pop(endpoint_id, None)
 
-    for entity_id in sorted(old_members - set(selected)):
+    for entity_id in sorted(old_members - selected_ids):
         prior = previous_caps.get(entity_id, [])
         if not prior:
             continue
@@ -898,27 +905,22 @@ def apply_virtual_device_group(native, group_id, entity_ids, group_name, invento
             endpoint = {**existing, **endpoint, "capabilities": list(unique.values())}
         proposed["devices"][key] = endpoint
 
-    cats = {_display_category(entity_id, actual[entity_id], None) for entity_id in selected}
+    cats = set(member_categories.values())
     category = str(display_category or "OTHER").upper()
-    if category == "OTHER" and len(cats) == 1:
-        category = next(iter(cats))
+    if category == "OTHER":
+        category = _fan_group_category(combined) or (next(iter(cats)) if len(cats) == 1 else "OTHER")
     proposed["devices"][group_id] = {
         "name": group_name,
         "description": "Virtuelles Alexa-Gerät aus ausgewählten Home-Assistant-Entitäten.",
         "display_category": category,
-        "aliases": list(dict.fromkeys(str(names.get(eid) or actual[eid].get("name") or eid)
-                                       for eid in selected)),
+        "aliases": list(dict.fromkeys(member_names.values())),
         "capabilities": combined,
         "enabled": True,
         "ha_device_id": group_id,
         "group_mode": "combined",
-        "members": sorted(set(selected)),
-        "member_names": {entity_id: str(names.get(entity_id) or actual[entity_id].get("name") or entity_id)
-                         for entity_id in selected},
-        "member_display_categories": {
-            entity_id: _display_category(entity_id, actual[entity_id], None)
-            for entity_id in selected
-        },
+        "members": sorted(selected_ids),
+        "member_names": member_names,
+        "member_display_categories": member_categories,
         "virtual_device": True,
     }
     try:

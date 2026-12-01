@@ -234,7 +234,7 @@ async def control_route(request: web.Request) -> web.Response:
         if type(value) not in (int, float) or not 0 <= value <= 100:
             raise web.HTTPBadRequest(text="Brightness must be 0..100")
         service = "turn_on"
-    elif interface == "Alexa.ToggleController" and action in ("TurnOn", "TurnOff") and domain in ("switch", "input_boolean"):
+    elif interface == "Alexa.ToggleController" and action in ("TurnOn", "TurnOff") and domain in ("light", "switch", "input_boolean"):
         service, value = ("turn_on" if action == "TurnOn" else "turn_off"), None
     elif domain == "cover" and interface == "Alexa.PlaybackController" and action == "Stop":
         service, value = "stop_cover", None
